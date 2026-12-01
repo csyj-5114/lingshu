@@ -1,0 +1,38 @@
+groups:
+  - name: lingshu-availability
+    rules:
+      - alert: LingshuHighErrorRatio
+        expr: sum(rate(lingshu_http_responses_total{status=~"5.."}[5m])) > 1
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: 灵枢服务持续出现 5xx
+      - alert: LingshuHighRequestLatency
+        expr: lingshu_request_duration_ms{quantile="0.95"} > 1000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: 灵枢 P95 请求延迟超过 1 秒
+      - alert: LingshuEventLoopBlocked
+        expr: lingshu_event_loop_delay_ms{quantile="0.99"} > 200
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Node 事件循环持续阻塞
+      - alert: LingshuHighMemory
+        expr: lingshu_memory_rss_bytes > 1073741824
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: 单个 Node worker 常驻内存超过 1 GiB
+      - alert: LingshuDatabaseGrowth
+        expr: lingshu_database_bytes > 10737418240
+        for: 30m
+        labels:
+          severity: warning
+        annotations:
+          summary: SQLite 数据库超过 10 GiB，应评估拆表

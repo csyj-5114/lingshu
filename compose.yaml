@@ -1,0 +1,45 @@
+services:
+  app:
+    build: .
+    restart: unless-stopped
+    environment:
+      NODE_ENV: ${NODE_ENV:-production}
+      HOST: 0.0.0.0
+      PORT: 4173
+      TRUST_PROXY: "1"
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
+      DATA_ENCRYPTION_KEY: ${DATA_ENCRYPTION_KEY:?请设置 DATA_ENCRYPTION_KEY}
+      PRIVACY_HASH_SECRET: ${PRIVACY_HASH_SECRET:?请设置 PRIVACY_HASH_SECRET}
+      PHONE_CODE_SECRET: ${PHONE_CODE_SECRET:?请设置 PHONE_CODE_SECRET}
+      METRICS_TOKEN: ${METRICS_TOKEN:-}
+      ACCESS_LOG: "1"
+    expose:
+      - "4173"
+    volumes:
+      - lingshu-data:/app/backend/data
+    healthcheck:
+      test:
+        [
+          "CMD",
+          "node",
+          "-e",
+          "fetch('http://127.0.0.1:4173/api/health').then(r=>{if(!r.ok)process.exit(1)}).catch(()=>process.exit(1))",
+        ]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+
+  nginx:
+    image: nginx:1.27-alpine
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "${HTTP_PORT:-8080}:8080"
+    volumes:
+      - ./deploy/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./frontend:/usr/share/nginx/html:ro
+
+volumes:
+  lingshu-data:

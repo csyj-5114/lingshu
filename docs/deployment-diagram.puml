@@ -1,0 +1,99 @@
+@startuml 灵枢部署图
+title 灵枢智慧医疗平台 - Docker 部署图
+
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam ArrowColor #416D67
+skinparam NodeBorderColor #6D8E89
+skinparam NodeBackgroundColor #F7FAF9
+skinparam ComponentBorderColor #6D8E89
+skinparam ComponentBackgroundColor #FFFFFF
+skinparam DatabaseBackgroundColor #EEF6F3
+skinparam CloudBackgroundColor #FAFAFA
+
+actor "患者 / 医生 / 药师 / 管理员" as user
+
+node "客户端" {
+  artifact "浏览器\nHTML + CSS + ES Modules\n会话 Cookie + CSRF" as browser
+}
+
+package "可选外部服务" as externalServices {
+  cloud "CDN / HTTPS 入口\n生产环境建议" as cdn
+}
+
+node "Docker Host" {
+
+  node "nginx 容器\nnginx:1.27-alpine" as nginxContainer {
+    component "Nginx :8080\n反向代理 + gzip\nAPI 限流 + 连接限制" as nginx
+    artifact "静态资源\n/usr/share/nginx/html" as staticFiles
+  }
+
+  node "app 容器\nlingshu-medical" as appContainer {
+    component "backend/start.mjs\nWEB_CONCURRENCY=2\nNode Cluster 主进程" as starter
+
+    node "Web Worker 1" {
+      component "server.mjs :4173\nAPI / 会话 / 指标" as worker1
+    }
+
+    node "Web Worker 2" {
+      component "server.mjs :4173\nAPI / 会话 / 指标" as worker2
+    }
+
+    component "database.mjs\n业务状态 / 版本冲突检测" as appDb
+    component "security.mjs\nAES-256-GCM / HMAC" as crypto
+  }
+
+  node "Docker Named Volume\nlingshu-data" as volumeNode {
+    database "SQLite\n/app/backend/data/lingshu.sqlite" as sqlite
+  }
+
+  node "Prometheus（可选）" as prometheus {
+    component "指标采集\n每 15–30 秒" as scraper
+    component "告警规则\n错误率 / P95 / 事件循环 / 内存" as alertRules
+  }
+}
+
+user --> browser
+browser --> cdn : HTTPS（生产建议）
+cdn --> nginx : HTTP 8080
+browser --> nginx : 本地访问 :8080
+
+nginx --> staticFiles : GET /
+nginx --> worker1 : /api/*\n反向代理
+nginx --> worker2 : /api/*\n负载分发
+
+starter --> worker1 : 创建 / 监控
+starter --> worker2 : 创建 / 监控
+worker1 --> appDb
+worker2 --> appDb
+appDb --> crypto
+appDb --> sqlite : WAL + busy_timeout\nrevision 冲突检查
+
+scraper --> nginx : GET /api/metrics
+nginx --> worker1 : METRICS_TOKEN
+alertRules --> scraper
+
+note right of nginx
+  默认对外端口：8080
+  /api/auth/login：30 r/m，burst 20
+  /api/*：30 r/s，burst 60
+  静态资源：浏览器缓存 1 小时
+end note
+
+note bottom of appContainer
+  Docker Compose 健康检查：
+  GET http://127.0.0.1:4173/api/health
+
+  两个 worker 共享同一 SQLite 文件；
+  写入前检查 app_state.revision，
+  冲突时返回 409，禁止静默覆盖。
+end note
+
+note bottom of volumeNode
+  数据卷需要持久化与定期备份。
+  docker compose down 保留卷；
+  docker compose down -v 会删除数据库卷。
+end note
+
+
+@enduml

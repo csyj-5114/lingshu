@@ -1,0 +1,114 @@
+@startuml 灵枢软件包图
+title 灵枢智慧医疗平台 - 软件包图
+
+skinparam packageStyle rectangle
+skinparam shadowing false
+skinparam defaultFontName "Microsoft YaHei"
+skinparam ArrowColor #416D67
+skinparam PackageBorderColor #6D8E89
+skinparam ComponentBorderColor #6D8E89
+skinparam ComponentBackgroundColor #F4F8F7
+skinparam PackageBackgroundColor #FBFCFC
+
+package "lingshu 项目" {
+
+  package "frontend" as frontend {
+    component "index.html\n页面入口" as index
+    component "app.js\n页面渲染、路由、交互" as app
+    component "styles.css\n桌面端与移动端样式" as styles
+
+    package "frontend/js" as frontendJs {
+      component "store.js\nAPI 客户端\nCSRF / 状态同步" as store
+      component "domain.js\n分诊、药房推荐\n处方状态机" as domain
+      component "seed.js\n初始数据模板" as seed
+    }
+  }
+
+  package "backend" as backend {
+    component "start.mjs\n单进程 / Node Cluster 启动器" as start
+    component "server.mjs\nHTTP、鉴权、指标、限流" as server
+    component "database.mjs\n账号、会话、隐私、业务持久化" as database
+    component "security.mjs\nAES-GCM、HMAC" as security
+
+    package "backend/data" as data {
+      database "lingshu.sqlite\n运行时 SQLite 数据库" as sqlite
+    }
+  }
+
+  package "database" as schema {
+    artifact "schema.sqlite.sql\nSQLite 结构说明" as sqliteSchema
+    artifact "schema.mysql.sql\nMySQL 设计结构" as mysqlSchema
+  }
+
+  package "deploy" as deploy {
+    artifact "nginx.conf\n反向代理、静态资源、限流" as nginx
+    artifact "prometheus-rules.yml\n监控告警规则" as alerts
+    artifact ".env.example\n环境变量模板" as envTemplate
+  }
+
+  package "scripts" as scripts {
+    component "load-test.mjs\n并发压测" as loadTest
+    component "seed-demo.mjs\n演示数据脚本" as demoSeed
+  }
+
+  package "tests" as tests {
+    component "domain.test.mjs" as domainTest
+    component "security.test.mjs" as securityTest
+    component "workflow.test.mjs" as workflowTest
+    component "all.test.mjs" as allTest
+  }
+
+  artifact "compose.yaml\nDocker Compose 编排" as compose
+  artifact "Dockerfile\n应用镜像构建" as dockerfile
+}
+
+index --> app : 加载
+app --> styles
+app --> store : 调用 API
+app --> domain : 本地业务规则
+
+start --> server : 启动
+start --> database : 初始化数据库
+server --> database : 账号 / 会话 / 状态
+server --> security : 加密辅助
+database --> security : 加密与摘要
+database --> domain : 分诊 / 处方校验
+database --> seed : 初始化种子数据
+database --> sqlite : SQLite 持久化
+
+server ..> domain : 业务类型与状态规则
+store ..> server : HTTPS / JSON API
+
+demoSeed --> database
+loadTest ..> server : HTTP 请求
+
+domainTest --> domain
+securityTest --> database
+securityTest --> server
+securityTest --> security
+workflowTest --> database
+workflowTest --> domain
+allTest --> domainTest
+allTest --> securityTest
+
+compose --> dockerfile : 构建 app
+compose --> nginx
+compose --> envTemplate
+nginx --> server : /api/*
+dockerfile --> start
+alerts ..> server : 读取 Prometheus 指标
+sqliteSchema ..> sqlite : 结构对应
+mysqlSchema ..> database : 设计参考
+
+note bottom of backend
+  start.mjs 负责单进程与多 worker 切换；
+  server.mjs 不直接保存业务状态；
+  database.mjs 是业务持久化与权限数据的主要入口。
+end note
+
+note bottom of frontend
+  前端使用原生 ES Modules，
+  不依赖第三方 npm 包。
+end note
+
+@enduml
